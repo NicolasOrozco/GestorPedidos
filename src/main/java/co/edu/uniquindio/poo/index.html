@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Sistema de Gestión de Pedidos</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f8f9fa; padding: 25px; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .card { border-radius: 12px; border: none; box-shadow: 0 4px 10px rgba(0,0,0,0.07); margin-bottom: 20px; }
+        .card-header { background-color: #fff; border-bottom: 1px solid #eee; font-weight: bold; color: #333; }
+        .badge-registrado { background-color: #fff3cd; color: #856404; border: 1px solid #ffeeba; }
+        .badge-despachado { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h2 class="text-center mb-4 fw-bold text-dark">Gestión de Pedidos e Inventario</h2>
+
+    <div class="row">
+        <div class="col-md-5">
+            <div class="card">
+                <div class="card-header">Agregar Productos al Pedido</div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label small">Seleccionar Producto</label>
+                        <select id="selProducto" class="form-select">
+                            <option value="1" data-nombre="Computador">Computador ($2.500.000)</option>
+                            <option value="2" data-nombre="Mouse">Mouse ($50.000)</option>
+                            <option value="3" data-nombre="Teclado">Teclado ($120.000)</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small">Cantidad</label>
+                        <input type="number" id="inpCant" class="form-control" value="1" min="1">
+                    </div>
+                    <button onclick="agregarAlCarrito()" class="btn btn-primary btn-sm w-100">Añadir a la Lista Temporal</button>
+
+                    <hr>
+                    <p class="small fw-bold">Productos listos para registrar:</p>
+                    <ul id="listaCarrito" class="list-group list-group-flush mb-3">
+                    </ul>
+                    <button onclick="enviarPedidoFinal()" id="btnEnviar" class="btn btn-success w-100" disabled>Confirmar Registro de Pedido</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-7">
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    Consulta de Pedidos
+                    <div class="d-flex gap-1">
+                        <input type="text" id="busquedaId" class="form-control form-control-sm" style="width: 150px;" placeholder="ID de pedido...">
+                        <button onclick="filtrarPedidos()" class="btn btn-dark btn-sm">Filtrar</button>
+                        <button onclick="cargarPedidos()" class="btn btn-outline-secondary btn-sm">Ver Todos</button>
+                    </div>
+                </div>
+                <div class="card-body p-0">
+                    <table class="table table-hover mb-0">
+                        <thead class="table-light">
+                        <tr>
+                            <th>ID</th>
+                            <th>Estado</th>
+                            <th>Total</th>
+                            <th class="text-end">Acción</th>
+                        </tr>
+                        </thead>
+                        <tbody id="tablaCuerpo">
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const API = "http://localhost:8080/pedidos";
+    let carrito = [];
+
+    function agregarAlCarrito() {
+        const sel = document.getElementById('selProducto');
+        const id = sel.value;
+        const nombre = sel.options[sel.selectedIndex].getAttribute('data-nombre');
+        const cantidad = parseInt(document.getElementById('inpCant').value);
+
+        carrito.push({ id, nombre, cantidad });
+        actualizarVistaCarrito();
+    }
+
+    function actualizarVistaCarrito() {
+        const lista = document.getElementById('listaCarrito');
+        lista.innerHTML = carrito.map((item, index) => `
+                <li class="list-group-item d-flex justify-content-between align-items-center small">
+                    ${item.nombre} (x${item.cantidad})
+                    <button onclick="eliminarDelCarrito(${index})" class="btn btn-sm text-danger">×</button>
+                </li>
+            `).join('');
+        document.getElementById('btnEnviar').disabled = carrito.length === 0;
+    }
+
+    function eliminarDelCarrito(index) {
+        carrito.splice(index, 1);
+        actualizarVistaCarrito();
+    }
+
+    async function enviarPedidoFinal() {
+        try {
+            const response = await fetch(API, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(carrito)
+            });
+
+            if (response.ok) {
+                carrito = [];
+                actualizarVistaCarrito();
+                await cargarPedidos(); // Recargar la tabla inmediatamente
+                alert("Pedido registrado con éxito en el sistema.");
+            }
+        } catch (e) {
+            alert("Error al conectar con el servidor.");
+        }
+    }
+
+    async function cargarPedidos() {
+        try {
+            const res = await fetch(API);
+            const data = await res.json();
+            renderTabla(data);
+            document.getElementById('busquedaId').value = ""; // Limpiar buscador
+        } catch (e) { console.error("Servidor no disponible"); }
+    }
+
+    function renderTabla(pedidos) {
+        const tbody = document.getElementById('tablaCuerpo');
+        tbody.innerHTML = pedidos.map(p => `
+                <tr data-id="${p.id}">
+                    <td class="fw-bold">#${p.id}</td>
+                    <td><span class="badge ${p.estado === 'REGISTRADO' ? 'badge-registrado' : 'badge-despachado'}">${p.estado}</span></td>
+                    <td>$${p.total.toLocaleString()}</td>
+                    <td class="text-end">
+                        ${p.estado === 'REGISTRADO' ? `<button onclick="despachar(${p.id})" class="btn btn-success btn-sm">Despachar</button>` : '<span>Completado</span>'}
+                    </td>
+                </tr>
+            `).join('');
+    }
+
+    function filtrarPedidos() {
+        const query = document.getElementById('busquedaId').value.trim();
+        const filas = document.querySelectorAll('#tablaCuerpo tr');
+
+        filas.forEach(fila => {
+            const id = fila.getAttribute('data-id');
+            // Si el ID de la fila no contiene lo que buscamos, ocultamos
+            fila.style.display = (id === query || query === "") ? "" : "none";
+        });
+    }
+
+    async function despachar(id) {
+        await fetch(`${API}/despachar/${id}`, { method: 'PUT' });
+        cargarPedidos();
+    }
+
+    window.onload = cargarPedidos;
+</script>
+</body>
+</html>
